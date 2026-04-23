@@ -1,132 +1,191 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
-<head>
-  <meta charset="utf-8" />
-  <title>Metis</title>
-  <style>
-    :root {
-      --bg: #0f1115;
-      --panel: #171a21;
-      --border: #262a33;
-      --text: #e6e8ec;
-      --muted: #8b93a7;
-      --accent: #6aa6ff;
-      --accent-2: #9d7bff;
-      --danger: #ff7070;
-    }
-    * { box-sizing: border-box; }
-    body {
-      width: 340px;
-      margin: 0;
-      padding: 14px;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 13px;
-    }
-    h1 {
-      font-size: 14px;
-      margin: 0 0 10px 0;
-      font-weight: 600;
-      letter-spacing: 0.2px;
-      display: flex; align-items: center; gap: 8px;
-    }
-    h1 .dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: var(--muted);
-    }
-    h1 .dot.ok { background: #3ddc84; }
-    h1 .dot.err { background: var(--danger); }
-    label {
-      display: block;
-      margin: 10px 0 4px;
-      font-size: 11px;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    input, select, textarea, button {
-      width: 100%;
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 13px;
-      font-family: inherit;
-      outline: none;
-    }
-    textarea { resize: vertical; min-height: 60px; }
-    input:focus, select:focus, textarea:focus {
-      border-color: var(--accent);
-    }
-    .row { display: flex; gap: 8px; }
-    .row > * { flex: 1; }
-    button.primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      border: none;
-      color: white;
-      font-weight: 600;
-      cursor: pointer;
-      margin-top: 12px;
-    }
-    button.ghost {
-      background: transparent;
-      cursor: pointer;
-    }
-    button:hover { opacity: 0.92; }
-    .status {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 8px;
-      min-height: 14px;
-    }
-    .status.err { color: var(--danger); }
-    .status.ok { color: #3ddc84; }
-    .hint {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 6px;
-      line-height: 1.4;
-    }
-    .footer {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-    kbd {
-      background: var(--panel); border: 1px solid var(--border);
-      padding: 1px 5px; border-radius: 4px; font-size: 10px;
-    }
-  </style>
-</head>
-<body>
-  <h1><span id="connDot" class="dot"></span> Metis — Ollama Image Analyzer</h1>
+  <head>
+    <meta charset="utf-8" />
+    <title>Metis</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --panel: #171a21;
+        --border: #262a33;
+        --text: #e6e8ec;
+        --muted: #8b93a7;
+        --accent: #6aa6ff;
+        --accent-2: #9d7bff;
+        --danger: #ff7070;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 13px;
+      }
+      h1 {
+        font-size: 14px;
+        margin: 0 0 10px 0;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      h1 .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      h1 .dot.ok {
+        background: #3ddc84;
+      }
+      h1 .dot.err {
+        background: var(--danger);
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+      input,
+      select,
+      textarea,
+      button {
+        width: 100%;
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+        font-family: inherit;
+        outline: none;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 60px;
+      }
+      input:focus,
+      select:focus,
+      textarea:focus {
+        border-color: var(--accent);
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      .row > * {
+        flex: 1;
+      }
+      button.primary {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        border: none;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 12px;
+      }
+      button.ghost {
+        background: transparent;
+        cursor: pointer;
+      }
+      button:hover {
+        opacity: 0.92;
+      }
+      .status {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 8px;
+        min-height: 14px;
+      }
+      .status.err {
+        color: var(--danger);
+      }
+      .status.ok {
+        color: #3ddc84;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 6px;
+        line-height: 1.4;
+      }
+      .footer {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      kbd {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>
+      <span id="connDot" class="dot"></span> Metis — Ollama Image Analyzer
+    </h1>
 
-  <label for="endpoint">Ollama endpoint</label>
-  <div class="row">
-    <input id="endpoint" type="text" placeholder="http://localhost:11434" />
-    <button id="refreshBtn" class="ghost" style="flex:0 0 auto; width:auto;">Refresh</button>
-  </div>
+    <label for="endpoint">Ollama endpoint</label>
+    <div class="row">
+      <input id="endpoint" type="text" placeholder="http://localhost:11434" />
+      <button id="refreshBtn" class="ghost" style="flex: 0 0 auto; width: auto">
+        Refresh
+      </button>
+    </div>
 
-  <label for="model">Vision model</label>
-  <select id="model"></select>
-  <div class="hint">Use a vision-capable model like <code>llava</code>, <code>llama3.2-vision</code>, <code>bakllava</code>, <code>moondream</code>, or <code>qwen2.5vl</code>.</div>
+    <label for="model">Vision model</label>
+    <select id="model"></select>
+    <div class="hint">
+      Use a vision-capable model like <code>llava</code>,
+      <code>llama3.2-vision</code>, <code>bakllava</code>,
+      <code>moondream</code>, or <code>qwen2.5vl</code>.
+    </div>
 
-  <label for="prompt">Default prompt</label>
-  <textarea id="prompt" placeholder="Describe this image in detail."></textarea>
+    <label for="prompt">Default prompt</label>
+    <textarea
+      id="prompt"
+      placeholder="Describe this image in detail."
+    ></textarea>
 
-  <button id="saveBtn" class="primary">Save</button>
-  <div id="status" class="status"></div>
+    <label for="chatgptToken">ChatGPT API Key</label>
+    <input
+      id="chatgptToken"
+      type="password"
+      placeholder="sk-..."
+      autocomplete="off"
+    />
+    <div class="hint">
+      Paste your
+      <a href="https://platform.openai.com/api-keys" target="_blank"
+        >OpenAI API key</a
+      >
+      to enable ChatGPT integration.
+    </div>
 
-  <div class="footer">
-    Right-click any image → <b>Analyze with Metis</b>.<br/>
-    Or hover an image and click the floating <b>◎</b> button.
-  </div>
+    <button id="saveBtn" class="primary">Save</button>
+    <div id="status" class="status"></div>
 
-  <script src="popup.js"></script>
-</body>
+    <div class="footer">
+      Right-click any image → <b>Analyze with Metis</b>.<br />
+      Or hover an image and click the floating <b>◎</b> button.
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
 </html>

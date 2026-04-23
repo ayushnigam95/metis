@@ -20,9 +20,10 @@ function setConn(state) {
 }
 
 async function loadSettings() {
-  const s = await chrome.storage.sync.get(DEFAULTS);
+  const s = await chrome.storage.sync.get({ ...DEFAULTS, chatgptToken: "" });
   $("endpoint").value = s.endpoint || DEFAULTS.endpoint;
   $("prompt").value = s.prompt || DEFAULTS.prompt;
+  $("chatgptToken").value = s.chatgptToken || "";
   return s;
 }
 
@@ -88,7 +89,8 @@ async function save() {
   const endpoint = $("endpoint").value.trim() || DEFAULTS.endpoint;
   const model = $("model").value;
   const prompt = $("prompt").value.trim() || DEFAULTS.prompt;
-  await chrome.storage.sync.set({ endpoint, model, prompt });
+  const chatgptToken = $("chatgptToken").value.trim();
+  await chrome.storage.sync.set({ endpoint, model, prompt, chatgptToken });
   setStatus("Saved.", "ok");
   setTimeout(() => setStatus(""), 1500);
 }
