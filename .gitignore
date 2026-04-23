@@ -1,0 +1,37 @@
+# Node modules and logs
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Mac system files
+.DS_Store
+
+# VSCode settings
+.vscode/
+
+# Chrome extension build artifacts
+*.crx
+*.pem
+
+# Local dev artifacts
+.env
+*.local
+
+# Ollama/Metis specific
+_metadata/
+
+# OS junk files
+Thumbs.db
+
+# Python cache (if any)
+__pycache__/
+*.pyc
+
+# Misc
+*.swp
+*.swo
+
+# Ignore dist/build folders if you add them
+/dist/
+/build/
