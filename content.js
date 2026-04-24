@@ -182,19 +182,11 @@
       if (t instanceof HTMLImageElement && t.src) {
         hoverImg = t;
         positionHoverBtn(t);
-      }
-    },
-    true,
-  );
-
-  document.addEventListener(
-    "mouseout",
-    (e) => {
-      if (
-        e.target === hoverImg &&
-        !e.relatedTarget?.classList?.contains("metis-hover-btn")
-      ) {
-        // keep briefly; hide on next move away
+      } else if (t === hoverBtn) {
+        // Do nothing, keep showing
+      } else {
+        hoverBtn.style.display = "none";
+        hoverImg = null;
       }
     },
     true,
