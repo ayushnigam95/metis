@@ -1,106 +1,198 @@
-const DEFAULTS = {
-  endpoint: "http://localhost:11434",
-  model: "",
-  prompt:
-    "Describe this image in detail. Mention key objects, text, people, and overall context.",
-};
+const $ = id => document.getElementById(id);
+let settings;
+let setup;
+let revision = 0;
 
-const $ = (id) => document.getElementById(id);
-
-function setStatus(msg, kind) {
-  const el = $("status");
-  el.textContent = msg || "";
-  el.className = "status" + (kind ? " " + kind : "");
+function updateMode() {
+  $("mode").textContent = !settings.enabled ? "Paused" : settings.selected.length ? "Enabled" : "Idle";
 }
 
-function setConn(state) {
-  const d = $("connDot");
-  d.className =
-    "dot" + (state === "ok" ? " ok" : state === "err" ? " err" : "");
-}
-
-async function loadSettings() {
-  const s = await chrome.storage.sync.get(DEFAULTS);
-  $("endpoint").value = s.endpoint || DEFAULTS.endpoint;
-  $("prompt").value = s.prompt || DEFAULTS.prompt;
-  return s;
-}
-
-async function fetchModels(endpoint) {
-  return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(
-      { type: "METIS_OLLAMA_TAGS", endpoint },
-      (resp) => {
-        if (chrome.runtime.lastError) {
-          reject(chrome.runtime.lastError.message);
-          return;
-        }
-        if (!resp || !resp.ok) {
-          reject(resp?.error || "Unknown error");
-          return;
-        }
-        resolve((resp.data.models || []).map((m) => m.name));
-      },
-    );
-  });
-}
-
-async function refreshModels(selected) {
-  const endpoint = $("endpoint").value.trim() || DEFAULTS.endpoint;
-  const sel = $("model");
-  sel.innerHTML = "";
-  setStatus("Connecting to Ollama…");
-  setConn("");
+async function prepareModel(manual = false) {
+  if (setup || settings.engine !== "chrome") return;
+  const controller = setup = new AbortController();
+  const { signal } = controller;
+  revision++;
+  $("download").hidden = true;
+  $("error").textContent = "";
   try {
-    const models = await fetchModels(endpoint);
-    if (!models.length) {
-      setStatus("No models installed. Try: ollama pull llama3.2-vision", "err");
-      setConn("err");
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "— no models found —";
-      sel.appendChild(opt);
-      return;
-    }
-    for (const name of models) {
-      const opt = document.createElement("option");
-      opt.value = name;
-      opt.textContent = name;
-      sel.appendChild(opt);
-    }
-    if (selected && models.includes(selected)) sel.value = selected;
-    setStatus("Connected. " + models.length + " model(s) available.", "ok");
-    setConn("ok");
-  } catch (e) {
-    setStatus(
-      "Could not reach Ollama at " + endpoint + ". Is it running?",
-      "err",
-    );
-    setConn("err");
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "— unavailable —";
-    sel.appendChild(opt);
+    // A direct download click goes straight to create() with user activation.
+    if (!manual && !["downloadable", "downloading"].includes(await Metis.availability())) return;
+    if (signal.aborted) return;
+    $("setupLink").hidden = false;
+    $("setupLink").textContent = "Open setup tab ↗";
+    $("modelStatus").textContent = "Chrome AI · Starting…";
+    $("status").textContent = "Waiting for progress. Open the setup tab to continue outside this popup.";
+    const session = await Metis.createModel(signal, percent => {
+      if (signal.aborted) return;
+      $("modelStatus").textContent = "Chrome AI · Downloading " + percent + "%";
+    });
+    session.destroy();
+  } catch (error) {
+    if (!signal.aborted) $("error").textContent = "Chrome AI setup failed. " + error.message;
+  } finally {
+    if (setup === controller) setup = null;
+    refreshStatus();
   }
 }
 
-async function save() {
-  const endpoint = $("endpoint").value.trim() || DEFAULTS.endpoint;
-  const model = $("model").value;
-  const prompt = $("prompt").value.trim() || DEFAULTS.prompt;
-  await chrome.storage.sync.set({ endpoint, model, prompt });
-  setStatus("Saved.", "ok");
-  setTimeout(() => setStatus(""), 1500);
+function renderList(container, names, custom = false) {
+  container.replaceChildren();
+  for (const name of names) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = settings.selected.includes(name);
+    input.onchange = () => {
+      settings.selected = input.checked
+        ? [...settings.selected, name]
+        : settings.selected.filter(item => item !== name);
+      save();
+    };
+    label.append(input, name);
+    row.append(label);
+    if (custom) {
+      const remove = document.createElement("button");
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", "Remove " + name);
+      remove.onclick = () => {
+        settings.custom = settings.custom.filter(item => item !== name);
+        settings.selected = settings.selected.filter(item => item !== name);
+        renderList(container, settings.custom, true);
+        save();
+      };
+      row.append(remove);
+    } else {
+      label.title = Metis.presets[name];
+    }
+    container.append(row);
+  }
 }
 
-document.addEventListener("DOMContentLoaded", async () => {
-  const s = await loadSettings();
-  await refreshModels(s.model);
-  $("refreshBtn").addEventListener("click", async () => {
-    await refreshModels($("model").value);
-  });
-  $("endpoint").addEventListener("change", async () => {
-    await refreshModels($("model").value);
-  });
-  $("saveBtn").addEventListener("click", save);
-});
+async function refreshStatus() {
+  if (setup) return;
+  const check = ++revision;
+  if (!settings.enabled || !settings.selected.length) $("highlight").hidden = true;
+  const state = settings.engine === "chrome" ? await Metis.availability() : "lite";
+  if (check !== revision) return;
+  const labels = {
+    available: "Available",
+    downloadable: "Download required",
+    downloading: "Download pending",
+    unavailable: "Unavailable",
+  };
+  $("modelStatus").textContent = state === "lite" ? "Metis Lite · No download required" : "Chrome AI · " + labels[state];
+  const pending = state === "downloadable" || state === "downloading";
+  $("download").hidden = !pending;
+  $("download").textContent = state === "downloading" ? "Check progress" : "Download Chrome AI";
+  $("setupLink").hidden = state === "lite";
+  $("setupLink").textContent = state === "available" ? "Test Chrome AI ↗" : "Open setup tab ↗";
+  const status = $("status");
+  if (state === "unavailable") {
+    status.textContent = "Check Chrome AI support in chrome://on-device-internals.";
+    return;
+  }
+  if (state === "downloadable") {
+    status.textContent = "Download the model now or select a topic to start setup.";
+    return;
+  }
+  if (state === "downloading") {
+    status.textContent = "Chrome reports a download. Open the setup tab to check progress or retry.";
+    return;
+  }
+  if (!settings.enabled) return status.textContent = "Paused. All posts are visible.";
+  if (!settings.selected.length) return status.textContent = "Select a topic to start filtering.";
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const feed = await chrome.runtime.sendMessage({ type: "metis:connect", tabId: tab.id })
+    .catch(error => ({ problem: error.message }));
+  if (check !== revision) return;
+  $("highlight").hidden = !feed?.readable;
+  $("highlight").onclick = async () => {
+    const count = await chrome.tabs.sendMessage(tab.id, "metis:highlight", { frameId: 0 }).catch(() => 0);
+    if (count) window.close();
+    else refreshStatus();
+  };
+  if (!feed || feed.problem) {
+    status.textContent = feed?.problem || "Connection failed. Reload Metis in chrome://extensions.";
+    return;
+  }
+  if (feed.onFeed && state === "lite" && !feed.checked) {
+    status.textContent = !feed.detected ? "Connected · No post cards detected yet. Scroll the home feed." :
+      !feed.readable ? "Connected · Found cards but no readable post text or images." :
+      "Connected · " + feed.readable + " posts found. Checking nearby posts…";
+    return;
+  }
+  if (feed?.checked && state === "lite") {
+    status.textContent = "Connected · " + feed.checked + " posts checked · " + feed.hidden + " hidden";
+    if (settings.images) {
+      status.textContent += " · " + feed.images + " images checked";
+      if (feed.reading) status.textContent += " · Reading image…";
+      if (feed.errors) status.textContent += " · " + feed.errors + " image errors";
+    }
+    return;
+  }
+  status.textContent = feed?.needsSetup
+    ? "Click the Metis setup button in the LinkedIn feed."
+    : feed?.status || "Open your feed, or refresh LinkedIn after installing Metis.";
+}
+
+async function save() {
+  if (settings.enabled && settings.selected.length) prepareModel();
+  updateMode();
+  $("error").textContent = "";
+  try {
+    await chrome.storage.local.set(settings);
+    await refreshStatus();
+  } catch {
+    $("error").textContent = "Couldn't update filters. Reopen Metis and try again.";
+  }
+}
+
+async function init() {
+  settings = await chrome.storage.local.get(Metis.defaults);
+  $("images").checked = settings.images;
+  $("images").onchange = () => {
+    settings.images = $("images").checked;
+    save();
+  };
+  $("imageOption").hidden = settings.engine === "chrome";
+  $("engine").value = settings.engine;
+  $("hint").hidden = settings.engine === "chrome";
+  $("engine").onchange = () => {
+    setup?.abort();
+    setup = null;
+    settings.engine = $("engine").value;
+    $("imageOption").hidden = settings.engine === "chrome";
+    $("hint").hidden = settings.engine === "chrome";
+    save();
+  };
+  $("download").onclick = () => prepareModel(true);
+  $("enabled").checked = settings.enabled;
+  updateMode();
+  $("enabled").onchange = () => {
+    settings.enabled = $("enabled").checked;
+    save();
+  };
+  renderList($("presets"), Object.keys(Metis.presets));
+  renderList($("custom"), settings.custom, true);
+  document.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const name = $("topic").value.trim().replace(/\s+/g, " ");
+    if (!name) return $("error").textContent = "Enter a topic.";
+    const names = [...Object.keys(Metis.presets), ...settings.custom];
+    if (names.some(item => item.toLowerCase() === name.toLowerCase())) {
+      $("error").textContent = "That filter already exists.";
+      return;
+    }
+    if (settings.custom.length >= 12) return $("error").textContent = "You can save up to 12 custom topics.";
+    settings.custom.push(name);
+    settings.selected.push(name);
+    $("topic").value = "";
+    renderList($("custom"), settings.custom, true);
+    save();
+  };
+  refreshStatus();
+  setInterval(refreshStatus, 1500);
+}
+init();

@@ -1,393 +1,363 @@
-// Content script: hover button on images + floating overlay analyzer.
-
 (() => {
-  if (window.__metisLoaded) return;
-  window.__metisLoaded = true;
+  if (globalThis.__metisConnected) return;
+  globalThis.__metisConnected = true;
+  // Clear placeholders left by an invalidated extension after an update.
+  document.querySelectorAll(".metis-row, button.metis-setup").forEach(node => node.remove());
+  document.querySelectorAll(".metis-collapsed").forEach(node => node.classList.remove("metis-collapsed"));
 
-  // ---------- Tiny, safe Markdown renderer ----------
-  // Handles: headings, bold, italics, inline code, code fences, lists (ul/ol),
-  // blockquotes, horizontal rules, links, paragraphs, line breaks.
-  function escapeHtml(s) {
-    return s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-  function renderInline(s) {
-    // Escape first, then apply inline rules on the escaped string.
-    let t = escapeHtml(s);
-    // inline code
-    t = t.replace(/`([^`]+?)`/g, (_, c) => `<code>${c}</code>`);
-    // bold **text** or __text__
-    t = t.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
-    t = t.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
-    // italics *text* or _text_
-    t = t.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>");
-    t = t.replace(/(^|[^_])_([^_\n]+?)_(?!_)/g, "$1<em>$2</em>");
-    // links [text](url)
-    t = t.replace(
-      /\[([^\]]+)\]\((https?:[^\s)]+)\)/g,
-      (_, label, url) =>
-        `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`,
-    );
-    return t;
-  }
-  function renderMarkdown(src) {
-    const lines = src.replace(/\r\n?/g, "\n").split("\n");
-    let html = "";
-    let i = 0;
-    let inList = null; // 'ul' | 'ol' | null
-    let paraBuf = [];
+  const cards = [
+    ".feed-shared-update-v2", ".occludable-update", "[data-urn^='urn:li:activity:']",
+    "[data-component-type='sdui/feed-update']", "[data-view-name='feed-full-update']",
+    "[role='feed'] > article", "main article",
+    "[data-testid='mainFeed'] [role='listitem']",
+    ":is(main, [role='main'], [role='feed']) [role='listitem']:has([data-testid='expandable-text-box'])",
+  ].join(",");
+  const bodies = [
+    ".update-components-text", ".feed-shared-update-v2__description",
+    ".feed-shared-text", "[data-testid='expandable-text-box']",
+    "[data-view-name='feed-commentary']",
+  ].join(",");
+  let settings, run, notice, timer;
+  const mutations = new MutationObserver(schedule);
+  let status = "Open the LinkedIn feed to filter posts.";
+  // Match home tabs, but leave post permalinks and profile pages alone.
+  const inFeed = () => /^\/feed(?:\/(?:foryou|network|following))?\/?$/i.test(location.pathname);
 
-    const flushPara = () => {
-      if (paraBuf.length) {
-        html += "<p>" + paraBuf.map(renderInline).join("<br/>") + "</p>";
-        paraBuf = [];
-      }
-    };
-    const closeList = () => {
-      if (inList) {
-        html += `</${inList}>`;
-        inList = null;
-      }
-    };
+  const excluded = ".comments-comment-item, .comments-comments-list, [data-view-name*='comment-item'], [data-testid*='comment-item'], [role='textbox'], aside, nav";
+  const postMenu = "button[aria-label^='Open control menu' i], [data-view-name='feed-control-menu']";
 
-    while (i < lines.length) {
-      const line = lines[i];
-
-      // Fenced code block
-      const fence = line.match(/^\s*```(\w+)?\s*$/);
-      if (fence) {
-        flushPara();
-        closeList();
-        const lang = fence[1] || "";
-        i++;
-        const codeLines = [];
-        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
-          codeLines.push(lines[i]);
-          i++;
-        }
-        if (i < lines.length) i++; // consume closing fence
-        html += `<pre><code${lang ? ` class="lang-${lang}"` : ""}>${escapeHtml(codeLines.join("\n"))}</code></pre>`;
-        continue;
-      }
-
-      // Blank line — paragraph/list break
-      if (/^\s*$/.test(line)) {
-        flushPara();
-        closeList();
-        i++;
-        continue;
-      }
-
-      // Horizontal rule
-      if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
-        flushPara();
-        closeList();
-        html += "<hr/>";
-        i++;
-        continue;
-      }
-
-      // Heading
-      const h = line.match(/^\s*(#{1,6})\s+(.*)$/);
-      if (h) {
-        flushPara();
-        closeList();
-        const level = h[1].length;
-        html += `<h${level}>${renderInline(h[2].trim())}</h${level}>`;
-        i++;
-        continue;
-      }
-
-      // Blockquote
-      if (/^\s*>\s?/.test(line)) {
-        flushPara();
-        closeList();
-        const quote = [];
-        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-          quote.push(lines[i].replace(/^\s*>\s?/, ""));
-          i++;
-        }
-        html += `<blockquote>${renderInline(quote.join(" "))}</blockquote>`;
-        continue;
-      }
-
-      // Unordered list
-      const ul = line.match(/^\s*[-*+]\s+(.*)$/);
-      if (ul) {
-        flushPara();
-        if (inList !== "ul") {
-          closeList();
-          html += "<ul>";
-          inList = "ul";
-        }
-        html += `<li>${renderInline(ul[1])}</li>`;
-        i++;
-        continue;
-      }
-
-      // Ordered list
-      const ol = line.match(/^\s*\d+\.\s+(.*)$/);
-      if (ol) {
-        flushPara();
-        if (inList !== "ol") {
-          closeList();
-          html += "<ol>";
-          inList = "ol";
-        }
-        html += `<li>${renderInline(ol[1])}</li>`;
-        i++;
-        continue;
-      }
-
-      // Default: paragraph line
-      closeList();
-      paraBuf.push(line);
-      i++;
+  function readPost(card) {
+    let body = [...card.querySelectorAll(bodies)].find(node =>
+      !node.closest(excluded) && node.textContent.trim());
+    if (!body && card.querySelector(postMenu)) {
+      // Some layouts use generated classes and plain paragraphs for commentary.
+      const paragraphs = [...card.querySelectorAll("p")].filter(node =>
+        !node.closest(excluded + ", header, button, a, [role='button'], footer"));
+      body = paragraphs.sort((a, b) => b.textContent.length - a.textContent.length)[0];
     }
-    flushPara();
-    closeList();
-    return html;
+    const text = body?.textContent.replace(/\s+/g, " ").trim().slice(0, 4000) || "";
+    // Image-only ads can have a disclosure but no commentary. A generic
+    // "Learn more" link alone is not evidence of a sponsored post.
+    if (settings?.selected.includes("Marketing") && /promoted|sponsored/i.test(card.textContent)) {
+      for (const label of card.querySelectorAll("span, p, small")) {
+        if (!label.closest(excluded + "," + bodies) && /^(promoted|sponsored)$/i.test(label.textContent.trim())) {
+          return "Sponsored advertisement. " + text;
+        }
+      }
+    }
+    return text;
   }
 
-  // ---------- Hover button ----------
-  const hoverBtn = document.createElement("button");
-  hoverBtn.className = "metis-hover-btn";
-  hoverBtn.type = "button";
-  hoverBtn.title = "Analyze with Metis";
-  hoverBtn.textContent = "◎";
-  hoverBtn.style.display = "none";
-  document.documentElement.appendChild(hoverBtn);
+  function imageSources(card) {
+    if (!settings.images || settings.engine === "chrome") return [];
+    const sources = [];
+    for (const image of card.querySelectorAll("img")) {
+      const url = image.currentSrc || image.src;
+      if (!/^https:\/\/([a-z0-9-]+\.)+licdn\.com\//i.test(url)) continue;
+      if (/profile-displayphoto|company-logo|profile-framedphoto|profile-backgroundimage/i.test(url)) continue;
+      if (image.closest(".comments-comments-list, .comments-comment-item, header, button[aria-label*='profile' i]")) continue;
+      if (image.naturalWidth < 160 || image.naturalHeight < 100) continue;
+      if (!sources.includes(url)) sources.push(url);
+      if (sources.length === 3) break;
+    }
+    return sources;
+  }
 
-  let hoverImg = null;
+  // Image work runs independently so OCR never blocks text filtering.
+  async function processImages(current) {
+    if (!current.local || !settings?.images || current.scanning || document.hidden) return;
+    current.scanning = true;
+    try {
+      for (const [card, entry] of current.posts) {
+        if (current !== run || document.hidden || !inFeed()) return;
+        if (!entry.near || !entry.done || entry.row || entry.revealed || !entry.images.length) continue;
+        while (entry.next < entry.images.length && entry.near) {
+          if (!card.isConnected || current.posts.get(card) !== entry) break;
+          const url = entry.images[entry.next++];
+          current.reading = true;
+          const data = await chrome.runtime.sendMessage({ type: "metis:image", url }).catch(() => null);
+          current.reading = false;
+          if (current !== run || !inFeed()) return;
+          if (!card.isConnected || current.posts.get(card) !== entry ||
+              entry.text !== readPost(card) || !imageSources(card).includes(url)) break;
+          if (!data || data.failed) current.imageErrors++;
+          if (!data) continue;
+          if (!data.failed) current.imagesChecked++;
+          const topic = current.local([entry.text, data.text, data.objects].join(" "));
+          if (topic) {
+            collapse(card, entry, topic, true);
+            break;
+          }
+        }
+      }
+    } finally {
+      current.scanning = false;
+    }
+  }
 
-  function positionHoverBtn(img) {
-    const r = img.getBoundingClientRect();
-    if (r.width < 60 || r.height < 60) {
-      hoverBtn.style.display = "none";
+  function show(card, entry) {
+    card.classList.remove("metis-collapsed");
+    entry.row?.remove();
+    entry.row = null;
+  }
+
+  function collapse(card, entry, topic, imageMatch = false) {
+    const row = document.createElement("div");
+    row.className = "metis-row";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Show post";
+    button.onclick = () => {
+      entry.revealed = true;
+      show(card, entry);
+    };
+    row.append("Metis · Hidden for " + topic + (imageMatch ? " (image)" : ""), button);
+    card.before(row);
+    entry.row = row;
+    card.classList.add("metis-collapsed");
+  }
+
+  function stop() {
+    notice?.remove();
+    notice = null;
+    if (!run) return;
+    clearTimeout(run.retry);
+    run.controller.abort();
+    run.observer.disconnect();
+    for (const [card, entry] of run.posts) show(card, entry);
+    run = null;
+  }
+
+  function showSetup(current, message, disabled) {
+    if (!notice) {
+      notice = document.createElement("button");
+      notice.className = "metis-setup";
+      notice.onclick = () => startModel(current, "manual");
+      document.body.append(notice);
+    }
+    notice.disabled = disabled;
+    notice.textContent = "Metis · " + message;
+    status = message;
+  }
+
+  // Chrome can finish a download initiated in the popup or another tab.
+  function watchDownload(current, previous) {
+    current.retry = setTimeout(async () => {
+      const state = await Metis.availability();
+      if (current !== run || current.starting || current.session) return;
+      if (state === "available" || (state === "downloading" && previous !== state)) {
+        return startModel(current, state);
+      }
+      if (state === "downloadable" || state === "downloading") {
+        if (state === "downloadable" && previous !== state) {
+          showSetup(current, "Download Chrome AI to filter posts", false);
+        }
+        watchDownload(current, state);
+      } else {
+        showSetup(current, "Chrome AI unavailable · Retry setup", false);
+      }
+    }, previous === "downloadable" ? 5000 : 2000);
+  }
+
+  async function startModel(current, state) {
+    if (current !== run || current.starting || current.session) return;
+    clearTimeout(current.retry);
+    current.starting = true;
+    status = "Starting Chrome AI…";
+    if (notice || state !== "available") showSetup(current, status, true);
+    try {
+      const session = await Metis.createModel(current.controller.signal, percent => {
+        if (current === run && current.starting) {
+          showSetup(current, "Downloading Chrome AI · " + percent + "%", true);
+        }
+      });
+      if (current !== run) return session.destroy();
+      notice?.remove();
+      notice = null;
+      current.session = session;
+      status = "Ready. Looking for posts…";
+      scan();
+    } catch (error) {
+      if (current !== run) return;
+      if (state === "downloadable" || state === "downloading") {
+        const downloading = state === "downloading";
+        showSetup(current, downloading ? "Check Chrome AI download" : "Download Chrome AI to filter posts", false);
+        watchDownload(current, state);
+      } else {
+        showSetup(current, "Retry Chrome AI setup · " + error.message, false);
+        watchDownload(current, "downloadable");
+      }
+    } finally {
+      current.starting = false;
+    }
+  }
+
+  async function begin() {
+    const current = run = {
+      controller: new AbortController(), posts: new Map(), topics: Metis.topics(settings),
+      imagesChecked: 0, imageErrors: 0, cache: new Map(), busy: false, session: null,
+      observer: new IntersectionObserver(entries => {
+        if (current !== run) return;
+        for (const item of entries) {
+          const post = current.posts.get(item.target);
+          if (post) post.near = item.isIntersecting;
+        }
+        processQueue(current);
+      }, { rootMargin: "500px" }),
+    };
+    if (settings.engine !== "chrome") {
+      current.local = MetisLite.compile(current.topics);
+      status = "Looking for posts…";
+      scan();
       return;
     }
-    hoverBtn.style.display = "flex";
-    hoverBtn.style.top = window.scrollY + r.top + 6 + "px";
-    hoverBtn.style.left = window.scrollX + r.right - 34 + "px";
+    status = "Checking Chrome AI…";
+    const state = await Metis.availability();
+    if (current !== run) return;
+    if (state === "downloadable" && !navigator.userActivation.isActive) {
+      showSetup(current, "Download Chrome AI to filter posts", false);
+      watchDownload(current, state);
+      return;
+    }
+    if (state !== "unavailable") return startModel(current, state);
+    status = "Chrome AI unavailable. Check Chrome version, device support and AI settings.";
   }
 
-  document.addEventListener(
-    "mouseover",
-    (e) => {
-      const t = e.target;
-      if (t instanceof HTMLImageElement && t.src) {
-        hoverImg = t;
-        positionHoverBtn(t);
-      }
-    },
-    true,
-  );
-
-  document.addEventListener(
-    "mouseout",
-    (e) => {
-      if (
-        e.target === hoverImg &&
-        !e.relatedTarget?.classList?.contains("metis-hover-btn")
-      ) {
-        // keep briefly; hide on next move away
-      }
-    },
-    true,
-  );
-
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (hoverImg) positionHoverBtn(hoverImg);
-    },
-    true,
-  );
-  window.addEventListener("resize", () => {
-    if (hoverImg) positionHoverBtn(hoverImg);
-  });
-
-  hoverBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (hoverImg?.src) analyze(hoverImg.src);
-  });
-
-  // ---------- Message from context menu ----------
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === "METIS_ANALYZE" && msg.imageUrl) {
-      analyze(msg.imageUrl);
-    }
-  });
-
-  // ---------- Overlay ----------
-  let overlayEl = null;
-  let activePort = null;
-
-  function closeOverlay() {
-    if (activePort) {
-      try {
-        activePort.disconnect();
-      } catch {}
-      activePort = null;
-    }
-    if (overlayEl) {
-      overlayEl.remove();
-      overlayEl = null;
-    }
-  }
-
-  function buildOverlay(imageUrl) {
-    closeOverlay();
-    const root = document.createElement("div");
-    root.className = "metis-overlay";
-    root.innerHTML = `
-      <div class="metis-card" role="dialog" aria-label="Metis analysis">
-        <div class="metis-header">
-          <div class="metis-title">
-            <span class="metis-logo">◎</span>
-            <span>Metis</span>
-            <span class="metis-model" data-role="model"></span>
-          </div>
-          <div class="metis-actions">
-            <button class="metis-btn" data-role="stop" title="Stop">■</button>
-            <button class="metis-btn" data-role="copy" title="Copy">⧉</button>
-            <button class="metis-btn" data-role="close" title="Close">✕</button>
-          </div>
-        </div>
-        <div class="metis-body">
-          <div class="metis-preview">
-            <img data-role="preview" alt="preview" />
-          </div>
-          <div class="metis-right">
-            <div class="metis-prompt-row">
-              <input data-role="prompt" placeholder="Ask something about this image…" />
-              <button class="metis-btn metis-go" data-role="go" title="Run">▶</button>
-            </div>
-            <div class="metis-status" data-role="status">Starting…</div>
-            <div class="metis-output" data-role="output"></div>
-          </div>
-        </div>
-      </div>
-    `;
-    document.documentElement.appendChild(root);
-    overlayEl = root;
-
-    const $r = (role) => root.querySelector(`[data-role="${role}"]`);
-    $r("preview").src = imageUrl;
-
-    // Drag
-    const card = root.querySelector(".metis-card");
-    const header = root.querySelector(".metis-header");
-    let drag = null;
-    header.addEventListener("mousedown", (e) => {
-      if (e.target.closest("button")) return;
-      const r = card.getBoundingClientRect();
-      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-      card.style.position = "fixed";
-      card.style.margin = 0;
-      e.preventDefault();
-    });
-    window.addEventListener("mousemove", (e) => {
-      if (!drag) return;
-      card.style.left = e.clientX - drag.dx + "px";
-      card.style.top = e.clientY - drag.dy + "px";
-      card.style.right = "auto";
-      card.style.bottom = "auto";
-    });
-    window.addEventListener("mouseup", () => {
-      drag = null;
-    });
-
-    $r("close").addEventListener("click", closeOverlay);
-    $r("stop").addEventListener("click", () => {
-      if (activePort) {
-        try {
-          activePort.disconnect();
-        } catch {}
-        activePort = null;
-      }
-      $r("status").textContent = "Stopped.";
-    });
-    $r("copy").addEventListener("click", async () => {
-      const text = overlayEl?.__metisRaw || $r("output").innerText;
-      try {
-        await navigator.clipboard.writeText(text);
-        $r("status").textContent = "Copied.";
-      } catch {}
-    });
-    $r("go").addEventListener("click", () =>
-      startStream(imageUrl, $r("prompt").value.trim()),
-    );
-    $r("prompt").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        startStream(imageUrl, $r("prompt").value.trim());
-      }
-    });
-
-    return { root, $r };
-  }
-
-  async function analyze(imageUrl) {
-    const { $r } = buildOverlay(imageUrl);
-    // Set placeholder while waiting for actual model
-    $r("model").textContent = "· (loading model…)";
-    startStream(imageUrl, "", $r);
-  }
-
-  function startStream(imageUrl, promptOverride, $rOverride) {
-    if (!overlayEl) return;
-    const $r =
-      $rOverride ||
-      ((role) => overlayEl.querySelector(`[data-role="${role}"]`));
-    $r("output").textContent = "";
-    overlayEl.__metisRaw = "";
-    $r("status").textContent = "Connecting…";
-    $r("status").classList.remove("metis-err");
-
-    if (activePort) {
-      try {
-        activePort.disconnect();
-      } catch {}
-      activePort = null;
-    }
-
-    const port = chrome.runtime.connect({ name: "metis-stream" });
-    activePort = port;
-
-    port.onMessage.addListener((msg) => {
-      if (!overlayEl) return;
-      if (msg.type === "model") {
-        $r("model").textContent = msg.model ? "· " + msg.model : "· (no model)";
-      } else if (msg.type === "status") {
-        $r("status").textContent = msg.message;
-      } else if (msg.type === "token") {
-        $r("status").textContent = "Streaming…";
-        overlayEl.__metisRaw = (overlayEl.__metisRaw || "") + msg.text;
-        const out = $r("output");
-        const nearBottom =
-          out.scrollHeight - out.scrollTop - out.clientHeight < 40;
-        out.innerHTML = renderMarkdown(overlayEl.__metisRaw);
-        if (nearBottom) out.scrollTop = out.scrollHeight;
-      } else if (msg.type === "error") {
-        $r("status").textContent = "Error: " + msg.message;
-        $r("status").classList.add("metis-err");
-      } else if (msg.type === "done") {
-        if (!$r("status").classList.contains("metis-err")) {
-          $r("status").textContent = "Done.";
+  // Only one inference at a time. A fresh clone keeps each post independent.
+  async function processQueue(current) {
+    if (current.busy || (!current.local && !current.session)) return;
+    current.busy = true;
+    const signal = current.controller.signal;
+    try {
+      for (const [card, entry] of current.posts) {
+        if (signal.aborted) return;
+        if (!entry.near || entry.done || !card.isConnected) continue;
+        const { text } = entry;
+        let topic = current.cache.get(text);
+        if (topic === undefined) {
+          status = "Checking posts…";
+          let session;
+          try {
+            if (current.local) {
+              topic = current.local(text);
+            } else {
+              session = await current.session.clone({ signal });
+              topic = await Metis.classify(session, text, current.topics, signal);
+            }
+            if (current.cache.size >= 100) current.cache.delete(current.cache.keys().next().value);
+            current.cache.set(text, topic);
+          } catch {
+            if (signal.aborted) return;
+            entry.done = true;
+            status = "Could not classify a post. It was left visible.";
+            continue;
+          } finally {
+            session?.destroy();
+          }
         }
+        if (signal.aborted || !inFeed()) return;
+        entry.done = true;
+        if (!card.isConnected || current.posts.get(card) !== entry || readPost(card) !== text) continue;
+        if (topic) collapse(card, entry, topic);
+        status = "Filtering your feed on this device.";
       }
-    });
-
-    port.onDisconnect.addListener(() => {
-      if (activePort === port) activePort = null;
-    });
-
-    port.postMessage({ type: "start", imageUrl, promptOverride });
+    } finally {
+      current.busy = false;
+      if (!signal.aborted) processImages(current);
+      if (!signal.aborted && [...current.posts.values()].some(p => p.near && !p.done)) schedule();
+    }
   }
+
+  function scan() {
+    if (!settings) return;
+    if (!inFeed()) {
+      stop();
+      status = "Open the LinkedIn feed to filter posts.";
+      return;
+    }
+    if (!run) return begin();
+    if (!run.local && !run.session) return;
+    const { posts, observer } = run;
+    for (const [card, entry] of posts) {
+      if (!card.isConnected || !card.matches(cards) || readPost(card) !== entry.text ||
+          imageSources(card).join("\n") !== entry.images.join("\n")) {
+        observer.unobserve(card);
+        posts.delete(card);
+        show(card, entry);
+      } else if (entry.row && entry.row.nextElementSibling !== card) {
+        card.before(entry.row);
+      }
+    }
+    const candidates = document.querySelectorAll(cards);
+    run.detected = 0;
+    for (const card of candidates) {
+      if (card.parentElement?.closest(cards) || card.closest(excluded)) continue;
+      run.detected++;
+      if (posts.has(card)) continue;
+      const text = readPost(card);
+      const images = imageSources(card);
+      if (!text && !images.length) continue;
+      posts.set(card, { text, images, next: 0, near: false, done: false });
+      observer.observe(card);
+    }
+    processQueue(run);
+  }
+
+  function schedule() {
+    if (timer || !settings) return;
+    timer = setTimeout(() => { timer = null; scan(); }, 180);
+  }
+
+  let revision = 0;
+  async function configure() {
+    const version = ++revision;
+    const next = await chrome.storage.local.get(Metis.defaults);
+    if (version !== revision) return;
+    const topics = Metis.topics(next);
+    if (!next.enabled || !topics.length) {
+      mutations.disconnect();
+      stop();
+      settings = null;
+      return;
+    }
+    settings = next;
+    // Topic changes do not affect an in-flight model download.
+    if (run && !run.local && !run.session && next.engine === "chrome" && inFeed()) {
+      run.topics = topics;
+      return;
+    }
+    stop();
+    mutations.observe(document.body, { subtree: true, childList: true, characterData: true });
+    scan();
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message === "metis:highlight") {
+      scan();
+      for (const [card, entry] of run?.posts || []) {
+        const node = entry.row || card;
+        node.classList.add("metis-highlight");
+        setTimeout(() => node.classList.remove("metis-highlight"), 5000);
+      }
+      reply(run?.posts.size || 0);
+      return;
+    }
+    if (message === "metis:status") {
+      let checked = 0, hidden = 0;
+      for (const entry of run?.posts.values() || []) {
+        if (entry.done) checked++;
+        if (entry.row) hidden++;
+      }
+      reply({ status, onFeed: inFeed(), detected: run?.detected, readable: run?.posts.size, checked, hidden, images: run?.imagesChecked, reading: run?.reading, errors: run?.imageErrors, needsSetup: Boolean(notice && !notice.disabled) });
+    }
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local") configure();
+  });
+  document.addEventListener("load", event => {
+    if (settings?.images && event.target instanceof HTMLImageElement) schedule();
+  }, true);
+  document.addEventListener("visibilitychange", schedule);
+  window.navigation?.addEventListener("navigatesuccess", schedule);
+  configure();
 })();

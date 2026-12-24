@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Metis · Chrome AI setup</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="setup">
+  <header><strong>Metis</strong>Chrome AI setup</header>
+  <main>
+    <h1 id="title" role="status">Checking Chrome AI…</h1>
+    <p id="detail">Keep this tab open until setup finishes.</p>
+    <progress hidden max="100" id="progress" aria-label="Chrome AI download"></progress>
+    <button id="start" hidden>Start download</button>
+  </main>
+  <footer>
+    <b>Having trouble?</b>
+    <p>Open <code>chrome://on-device-internals</code> in Chrome and check <b>Broker State</b> for errors. Chrome manages the model download.</p>
+    <a href="https://www.linkedin.com/feed/">Open LinkedIn feed ↗</a>
+  </footer>
+  <script src="filters.js"></script>
+  <script src="setup.js"></script>
+</body>
+</html>

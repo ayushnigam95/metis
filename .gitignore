@@ -18,7 +18,7 @@ yarn-error.log*
 .env
 *.local
 
-# Ollama/Metis specific
+# Chrome extension metadata
 _metadata/
 
 # OS junk files

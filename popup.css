@@ -1,0 +1,38 @@
+* { box-sizing: border-box }
+body { margin: 0; width: 350px; font: 14px/1.45 system-ui,sans-serif; color: #162e32 }
+header, .switch, form, .row, label { display: flex; align-items: center; gap: 8px }
+header { justify-content: space-between; padding: 16px 20px; background: #153a3c; color: white }
+strong { font-size: 21px; letter-spacing: -.8px }
+.switch { font-size: 13px }
+#enabled { appearance: none; background: #738889; border-radius: 16px; width: 34px; height: 20px; padding: 3px }
+#enabled::before { content: ""; display: block; background: white; width: 14px; height: 14px; border-radius: 50% }
+#enabled:checked { background: #159f81 }
+#enabled:checked::before { transform: translateX(14px) }
+main, footer { padding: 18px 20px }
+footer { background: #edf6f3; font-size: 13px }
+h1, h2 { margin: 0; font-size: 18px }
+h2 { font-size: 15px; margin-top: 18px }
+p { margin: 4px 0 12px; font-size: 13px; color: #506368 }
+#presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+label, button, input[type=checkbox] { cursor: pointer }
+.row, #topic { border: 1px solid #d7e0df; border-radius: 8px; font: inherit }
+.row label { flex: 1; padding: 9px; overflow-wrap: anywhere; font-size: 13px }
+.row:has(:checked) { background: #e4f7ef; border-color: #58a794 }
+input[type=checkbox] { accent-color: #09745f; margin: 0; width: 15px; height: 15px; flex: none }
+form, #custom .row { margin-top: 8px }
+#topic { padding: 9px; flex: 1; min-width: 0 }
+button { background: #116858; color: white; font: inherit; font-weight: 600; padding: 10px 15px; border: none; border-radius: 8px }
+.row button { background: transparent; color: #685452; padding: 8px }
+a { color: #096451; font-weight: 600 }
+#error { color: #ab3225; margin: 6px 0 0 }
+#error:empty { display: none }
+#download { margin: 0 12px 10px 0 }
+#setupLink:not([hidden]) { display: block; margin-bottom: 12px }
+body.setup { margin: 10vh auto; width: min(460px, 94vw); border: 1px solid #d7e0df; border-radius: 14px; overflow: hidden auto }
+.setup progress { width: 100%; accent-color: #09745f }
+label[for=engine] { margin-bottom: 14px; font-weight: 600; justify-content: space-between }
+#engine { padding: 7px 10px; border: 1px solid #b6cec9; border-radius: 7px; color: #11594e; background: white; font: inherit }
+#hint { margin: 6px 0 0; font-size: 12px }
+#imageOption { font-size: 13px; margin: 0 0 14px }
+#imageOption[hidden] { display: none }
+#highlight { margin: 0 8px 8px 0; padding: 7px 10px; font-size: 12px }
